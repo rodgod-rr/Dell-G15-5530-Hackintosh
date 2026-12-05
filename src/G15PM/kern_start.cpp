@@ -8,7 +8,7 @@ extern void xePmInstall(KernelPatcher &);
 extern void rtd3Install();
 extern void rtxWakeInstall();
 extern void rtxRevokeInstall();
-extern void btIdleInstall();
+extern void usbIdleInstall();
 extern void muxRmInstall();
 extern void fbsrInstall();
 extern void nvDsmInstall();
@@ -35,7 +35,7 @@ PluginConfiguration ADDPR(config) {
 		rtd3Install();
 		rtxWakeInstall();
 		rtxRevokeInstall();
-		btIdleInstall();
+		usbIdleInstall();
 		muxRmInstall();
 		fbsrInstall();
 		rmLogInstall();

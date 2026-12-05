@@ -2,6 +2,36 @@
 
 What changed in this EFI and why, newest first. The [README](README.md) describes only the current state.
 
+## 2026-12-04
+
+- **GuC 70 firmware scheduling, on by default** ([XeGuC](https://github.com/rodgod-rr/XeGuC) 0.1.0, new kexts
+  `XeGuC` and `XeGuCFirmware`; `-disablegfxfirmware` is gone from the boot-args). The GuC now also runs the GPU clock
+  (SLPC) and RC6 (GuC RC6). On my machine the render-engine hangs of
+  [WhateverXe#239](https://github.com/b00t0x/WhateverXe/issues/239) stopped under the Gallery/Quick Look reproducer
+  (4 runs of 30 min; before: hangs in 4-15 min), and the one engine fault in 120 min was recovered by the GuC in
+  217 ms. Not a root-cause fix: [WhateverXe#294](https://github.com/b00t0x/WhateverXe/issues/294).
+  With the firmware handling RC6, `G15AGPMIgpu.kext` is no longer needed (removed); the clock comes from the firmware
+  instead of the fork's host governor.
+- **WhateverXe fork moved to WhateverXe 0.8.7**, branch
+  [`g15-guc70`](https://github.com/rodgod-rr/WhateverXe/tree/g15-guc70); it needs **WhateverXe Graphics 0.4.6**. The
+  post-install now expects 0.4.6: the VA driver code in 0.4.6 is the same as in 0.4.4, so the same patches apply.
+- **NullMoth 3.2** (was 3.1). It now sees a cable connected after a boot without one, but the HDMI picture still needs
+  a WindowServer restart ([nullmoth#288](https://github.com/nullmoth/nvidia-macos-driver/issues/288)). `BOOST=0` in
+  `nvrm610.conf` is no longer suggested (my 3.2 setup runs without it). My NVRM build for
+  GC6 and the Metal plugin moved to the `g15-gc6-32` and `g15-intel-32` branches of my fork.
+- **Bluetooth idle moved to the Bluetooth kext:** IntelBluetoothFirmware / IntelBTPatcher from my
+  [fork](https://github.com/rodgod-rr/IntelBluetoothFirmware/tree/usb-idle) (USB idle policy on the controller,
+  `ibtidle=ms`, default 2000; also sent upstream). Bluetooth on: about 1.8-2.0 W (G15PM's old BtIdle: about 2.2 W).
+  `G15PM` keeps USB idle for the webcam and keyboard light only (`debug.g15btidle` is gone).
+- **IntelHybridCores 0.4.1:** optional package PL1 per power source; `hcpl1=55,157` (as Windows) is in the boot-args,
+  with `hcpower=4,2` and `-g15hyb-off`.
+- **`-g15fbsrwc`** added: stopping the RTX takes about 0.5 s instead of 3.6-5.3 s.
+- **VP9 hardware decode** exists now as a separate project, [XeVP9](https://github.com/rodgod-rr/XeVP9) (not in this
+  kit).
+- **README:** new section on running with AMFI on with your own signing keys (needed on my machine for Widevine in
+  Chrome; XeVP9 is tested that way). Known issue: the Live Text text recognition on the UHD gives wrong results (last seen
+  right with Graphics 0.4.4 + WhateverXe 0.8.2; cause not found yet).
+
 ## 2026-11-24
 
 - **NullMoth 3.1** (was 3.0). My NVRM build for GC6 and the lazy Metal plugin moved to the `g15-gc6-31` and

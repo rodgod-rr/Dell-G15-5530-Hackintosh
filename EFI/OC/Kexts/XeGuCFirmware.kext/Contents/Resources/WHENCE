@@ -1,0 +1,6 @@
+tgl_guc_70.bin
+  Source:  linux-firmware (https://git.kernel.org/pub/scm/linux/kernel/git/firmware/linux-firmware.git), file i915/tgl_guc_70.bin
+  Version: GuC 70.49.5
+  Size:    335424 bytes
+  SHA-256: f5ccc49bb2e67c2d89dfe8b4f582f6cd253a15d6dc0381cfde3256d497480d90
+  License: LICENSE.i915 (redistribution in binary form, without modification)

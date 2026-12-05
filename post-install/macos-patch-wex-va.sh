@@ -1,5 +1,5 @@
 #!/bin/bash
-# Patches for the Intel VA driver (AppleIntelTGLGraphicsVADriver, from WhateverXe Graphics 0.4.4) on macOS Tahoe 26.7.3.
+# Patches for the Intel VA driver (AppleIntelTGLGraphicsVADriver, from WhateverXe Graphics 0.4.6; its code is the same as in 0.4.4) on macOS Tahoe 26.7.3.
 # Video decode and encode stay on the hardware; H.264 decodes correctly.
 #   1. 0x1336f3  NULL check before a store through a missing object (crash in VTDecoderXPCService)
 #   2. 0x130e84  NULL check on a per-engine table lookup (same crash, second path)
@@ -31,7 +31,7 @@ state() { local f=$1 a=1 p=1 t o orig new n v
   [ $a = 1 ] && echo original && return; [ $p = 1 ] && echo patched && return; echo other; }
 sign() { [ -n "${VA_BIN:-}" ] || codesign -f -s - "$B" >/dev/null 2>&1 || echo "warning: codesign of the bundle failed"; }
 
-[ -f "$BIN" ] || { echo "no VA driver at $BIN (install WhateverXe Graphics 0.4.4 first)"; exit 1; }
+[ -f "$BIN" ] || { echo "no VA driver at $BIN (install WhateverXe Graphics 0.4.6 first)"; exit 1; }
 case "${1:-apply}" in
   check)
     echo "VA driver: $(state "$BIN"); original backup: $([ -f "$BK/driver" ] && state "$BK/driver" || echo none)";;
@@ -47,7 +47,7 @@ case "${1:-apply}" in
       if [ -f "$BK/driver" ] && ! cmp -s "$BK/driver" "$BIN"; then mv "$BK/driver" "$BK/driver.obsolete-$(date +%Y%m%d%H%M)"; fi
       mkdir -p "$BK"; [ -f "$BK/driver" ] || cp -p "$BIN" "$BK/driver"
     fi
-    [ -f "$BK/driver" ] && [ "$(state "$BK/driver")" = original ] || { echo "VA driver is modified and there is no original backup: reinstall WhateverXe Graphics 0.4.4, then run this again"; exit 1; }
+    [ -f "$BK/driver" ] && [ "$(state "$BK/driver")" = original ] || { echo "VA driver is modified and there is no original backup: reinstall WhateverXe Graphics 0.4.6, then run this again"; exit 1; }
     T=$(mktemp /tmp/vadrv.XXXXXX); cp -p "$BK/driver" "$T"
     for t in $PATCHES; do o=$((0x${t%%:*})); new=$(echo "$t" | cut -d: -f3); wr "$T" $o "$new"; done
     [ "$(state "$T")" = patched ] || { rm -f "$T"; echo "VA: patch check failed, nothing changed"; exit 1; }

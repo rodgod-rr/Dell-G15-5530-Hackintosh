@@ -817,15 +817,33 @@
 			</dict>
 			<dict>
 				<key>Arch</key>
-				<string>x86_64</string>
+				<string>Any</string>
 				<key>BundlePath</key>
-				<string>G15AGPMIgpu.kext</string>
+				<string>XeGuC.kext</string>
 				<key>Comment</key>
-				<string>G15 AGPM IGPU without RCx/CPG (UHD RC6, WhateverXe #87)</string>
+				<string>GuC 70 (XeGuC)</string>
 				<key>Enabled</key>
 				<true/>
 				<key>ExecutablePath</key>
+				<string>Contents/MacOS/XeGuC</string>
+				<key>MaxKernel</key>
 				<string></string>
+				<key>MinKernel</key>
+				<string></string>
+				<key>PlistPath</key>
+				<string>Contents/Info.plist</string>
+			</dict>
+			<dict>
+				<key>Arch</key>
+				<string>Any</string>
+				<key>BundlePath</key>
+				<string>XeGuCFirmware.kext</string>
+				<key>Comment</key>
+				<string>GuC 70 firmware (local)</string>
+				<key>Enabled</key>
+				<true/>
+				<key>ExecutablePath</key>
+				<string>Contents/MacOS/XeGuCFirmware</string>
 				<key>MaxKernel</key>
 				<string></string>
 				<key>MinKernel</key>
@@ -1183,7 +1201,7 @@
 				AAAAAAAAAAAAAAAAAAA=
 				</data>
 				<key>boot-args</key>
-				<string>keepsyms=1 debug=0x100 msgbuf=4194304 -g15diag IGLogLevel=3 -allow3d -disablegfxfirmware amfi_get_out_of_my_way=1 gfxrst=1 -g15pm -igfxdvmt -wexdbg wexblmin=4900 -wex-blmin=4900 nvfb=1 nvaccel=1 acpi=0xC -g15fan-rtxpm-corte -nvmefaspm wexg15psr=3 wexg15unstick=31 hcmode=4 -wex-g15-gsync -wex-g15-ccsreset-off -wex-g15-noccs -g15egpu nvfbheads=4</string>
+				<string>keepsyms=1 debug=0x100 msgbuf=4194304 -g15diag IGLogLevel=3 -allow3d amfi_get_out_of_my_way=1 gfxrst=1 -g15pm -igfxdvmt -wexdbg wexblmin=4900 -wex-blmin=4900 nvfb=1 nvaccel=1 acpi=0xC -g15fan-rtxpm-corte -nvmefaspm wexg15psr=3 wexg15unstick=31 -wex-g15-gsync -wex-g15-ccsreset-off -wex-g15-noccs nvfbheads=4 -g15fbsrwc -g15hyb-off hcmode=4 hcpower=4,2 hcpl1=55,157 -g15egpu</string>
 				<key>csr-active-config</key>
 				<data>
 				QwoAAA==

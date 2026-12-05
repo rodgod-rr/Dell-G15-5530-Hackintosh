@@ -3,13 +3,13 @@
 #   sudo bash install-macos.sh check     only reports what is installed (changes nothing)
 #   sudo bash install-macos.sh install   applies everything below, then asks you to reboot
 # Steps (each one is also a script you can run alone; backups of every patched file go to /Library/G15-uhd):
-#   1. Metal leak check              nothing to apply with Graphics 0.4.4 (WhateverXe#47)
+#   1. Metal leak check              nothing to apply since Graphics 0.4.4 (WhateverXe#47)
 #   2. VA driver patches             post-install/macos-patch-wex-va.sh
 #   3. Metal stencil shim            prebuilt/stencilfix/instalar.sh
 #   4. Audio HAL plug-in XeSpeakers  prebuilt/audio/install.sh
 #   5. G15.app (as your user)        prebuilt/G15.app-installer/install.sh
 #   6. pmset sleep settings          battery: display 3 min, sleep 5 min; AC: display 5 min, sleep 15 min
-# Not done here: NullMoth (use its own installer) and BOOST=0 in /Library/GPUBundles/nvmtl/nvrm610.conf (see README).
+# Not done here: NullMoth 3.2 (use its own installer, see README).
 set -uo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 H=$(cd "$(dirname "$0")" && pwd)
@@ -19,17 +19,17 @@ MTL=/Library/GPUBundles/AppleIntelTGLGraphicsMTLDriver.bundle/Contents/MacOS
 VA=/Library/GPUBundles/AppleIntelTGLGraphicsVADriver.bundle/Contents/MacOS/AppleIntelTGLGraphicsVADriver
 
 gfx() { pkgutil --pkg-info org.b00t0x.WhateverXe.Tahoe 2>/dev/null | awk '/^version/{print $2}'; }
-mtl_state() {   # 0x7ed7b: Graphics 0.4.4 leak fix (jmp) / old 2-byte patch at 0x7ed87 / original
+mtl_state() {   # 0x7ed7b: leak fix of Graphics 0.4.4 and 0.4.6 (jmp) / old 2-byte patch at 0x7ed87 / original
   case "$(xxd -s $((0x7ed7b)) -l 14 -p "$MTL/AppleIntelTGLGraphicsMTLDriver" 2>/dev/null)" in
-    e98032f8ff9090909090909090*) echo "Graphics 0.4.4 fix (ok)";; 488b0526b1410041803c06009090) echo "OLD 2-byte patch: reinstall WhateverXe Graphics 0.4.4";;
-    488b0526b1410041803c0600750d) echo "leaks (Graphics 0.4.0/0.4.1): install 0.4.4";; *) echo "unknown";; esac
+    e98032f8ff9090909090909090*) echo "fixed in the package (ok)";; 488b0526b1410041803c06009090) echo "OLD 2-byte patch: reinstall WhateverXe Graphics 0.4.6";;
+    488b0526b1410041803c0600750d) echo "leaks (Graphics 0.4.0/0.4.1): install 0.4.6";; *) echo "unknown";; esac
 }
 va_state() { bash "$H/post-install/macos-patch-wex-va.sh" check 2>/dev/null | sed 's/; original backup.*//' || echo "no VA driver"; }
 check() {
   local K; K=$(kmutil showloaded 2>/dev/null)
   loaded() { printf '%s\n' "$K" | grep -c "$1" >/dev/null && echo loaded || echo "NOT loaded"; }
   echo "macOS $(sw_vers -productVersion) ($(sw_vers -buildVersion))"
-  echo "WhateverXe Graphics: $(gfx || true)  (tested: 0.4.4)"
+  echo "WhateverXe Graphics: $(gfx || true)  (tested: 0.4.6; WhateverXe 0.8.7 needs 0.4.6)"
   echo "WhateverXe kext:     $(printf '%s\n' "$K" | awk '/org.b00t0x.WhateverXe /{print $7; exit}' | tr -d '()')"
   echo "1. Metal leak:       $(mtl_state)"
   echo "2. VA driver:        $(va_state)"
@@ -44,8 +44,8 @@ case "${1:-check}" in
   check) check;;
   install)
     v=$(gfx || true)
-    [ -n "$v" ] || { echo "install the WhateverXe Graphics package (0.4.4) first, then reboot and run this again"; exit 1; }
-    [ "$v" = 0.4.4 ] || echo "WARNING: WhateverXe Graphics $v is installed; the patches are for 0.4.4 (0.4.0/0.4.1 leak Metal memory). Each patch checks its bytes and stops if they differ."
+    [ -n "$v" ] || { echo "install the WhateverXe Graphics package (0.4.6) first, then reboot and run this again"; exit 1; }
+    [ "$v" = 0.4.6 ] || echo "WARNING: WhateverXe Graphics $v is installed; this kit is tested with 0.4.6 (WhateverXe 0.8.7 needs it). Each patch checks its bytes and stops if they differ."
     echo "== 1. Metal leak: $(mtl_state)"
     echo "== 2. VA driver patches"; bash "$H/post-install/macos-patch-wex-va.sh" || echo "   (step 2 failed)"
     echo "== 3. Metal stencil shim"; bash "$H/prebuilt/stencilfix/instalar.sh" || echo "   (step 3 failed)"
@@ -54,7 +54,7 @@ case "${1:-check}" in
     echo "== 6. pmset"
     pmset -b displaysleep 3 sleep 5 && pmset -c displaysleep 5 sleep 15 && pmset -a hibernatemode 0 standby 0 && echo "   done"
     echo; check
-    echo; echo "Now REBOOT. Then install NullMoth with its own installer and add BOOST=0 to /Library/GPUBundles/nvmtl/nvrm610.conf (README)."
+    echo; echo "Now REBOOT. Then install NullMoth 3.2 with its own installer (README)."
     echo "Reinstalling WhateverXe Graphics undoes steps 2-3: run this script again afterwards.";;
   *) echo "usage: sudo bash install-macos.sh check | install"; exit 1;;
 esac

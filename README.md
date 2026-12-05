@@ -13,7 +13,7 @@ and panel may differ, and the DSDT here was dumped from my machine. What changed
 | Wi-Fi / BT | Intel AX211 (CNVi) |
 | Ethernet | Realtek RTL8111 |
 | Touchpad | Synaptics I2C HID 06CB:CE81 |
-| SSD | Samsung 970 EVO (macOS); Fedora on a second NVMe |
+| SSD | Samsung 970 EVO (macOS); Windows on a second NVMe |
 | BIOS | 1.0 (2026-01-21), shown in macOS as firmware 2094.80.5.0.0 |
 | macOS | Tahoe 26.7.3 (25G342) |
 | OpenCore | 1.0.8, SMBIOS MacBookPro16,1 |
@@ -23,40 +23,43 @@ and panel may differ, and the DSDT here was dumped from my machine. What changed
 - **Intel UHD graphics with acceleration:** Metal 2, QE/CI, 1536 MB shared VRAM, internal panel at 120 Hz, brightness
   keys and slider, Night Shift.
   - Uses [WhateverXe](https://github.com/b00t0x/WhateverXe) through my fork
-    [rodgod-rr/WhateverXe `g15-deep-idle`](https://github.com/rodgod-rr/WhateverXe/tree/g15-deep-idle)
-    ([write-up](https://github.com/rodgod-rr/WhateverXe/blob/g15-deep-idle/docs/g15-deep-idle/README.md)), based on
-    WhateverXe 0.8.3, with the [WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics) **0.4.4** package.
-  - **GPU hang fix (`-wex-g15-noccs`).** Apple's driver turns on the compute engine (CCS) alongside the render engine,
-    which Intel's TGL PRM Vol 14 forbids ("Dual Context - Invalidate hang"); Preview's Live Text, `mediaanalysisd` and
-    `photoanalysisd` hung the GPU. With the boot-arg, compute runs on the render engine, as on Linux. Rare render-engine
-    hangs remain under heavy load; the fork logs each one to `/private/var/log/g15-uhd-hang-*.txt` and
-    `wexg15unstick=31` helps the reset recover.
-  - **GPU clock governor.** Without GuC, Apple's driver always asks for the maximum GPU clock. The fork picks the clock
-    from GPU activity instead: about 17 % less GPU power under medium load
-    ([WhateverXe#176](https://github.com/b00t0x/WhateverXe/issues/176)). `sysctl debug.g15gtgov=0` turns it off live,
-    `-wex-g15-gtgov-off` from boot.
+    [rodgod-rr/WhateverXe `g15-guc70`](https://github.com/rodgod-rr/WhateverXe/tree/g15-guc70) (WhateverXe 0.8.7
+    plus the G15 changes), with the [WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics) **0.4.6**
+    package.
+  - **GuC 70 firmware scheduling ([XeGuC](https://github.com/rodgod-rr/XeGuC), on by default).** Apple's driver was
+    built for a pre-production GuC; XeGuC makes it run Intel's current GuC 70 firmware (`tgl_guc_70.bin` from
+    linux-firmware), which then also handles the GPU clock (SLPC, 300-1450 MHz) and RC6 (about 90-95 % at idle), as on
+    Linux and Windows. Under the GPU-hang reproducer of
+    [WhateverXe#239](https://github.com/b00t0x/WhateverXe/issues/239) (Finder Gallery + Quick Look for 30 min) the host
+    scheduler hung within 14 s to about 20 min; with GuC 70 + SLPC + GuC RC6, 4 runs of 30 min had no hang, and one render-engine fault
+    was recovered by the GuC in 217 ms with the desktop still running. One machine, few runs: details in
+    [WhateverXe#294](https://github.com/b00t0x/WhateverXe/issues/294). `-disablegfxfirmware` goes back to the host
+    scheduler (XeGuC then stays off).
+  - **Compute engine off (`-wex-g15-noccs`).** Apple's driver turns on the compute engine (CCS) alongside the render
+    engine, which Intel's TGL PRM Vol 14 forbids ("Dual Context - Invalidate hang"); Live Text, `mediaanalysisd` and
+    `photoanalysisd` hung the GPU. Compute runs on the render engine instead, as on Linux. XeGuC never uses the CCS.
   - **Panel Self Refresh (`wexg15psr=3`):** with a still screen the package drops from about 2.4 W to 1.5 W.
     `sudo sysctl debug.g15psr=0` turns it off.
-  - **RC6:** `G15AGPMIgpu.kext` re-injects the AGPM profile without the `RCxControl`/`CPGControl` blocks of the
-    MacBookPro16,1 profile, which stopped RC6 shortly after boot.
-- **RTX 4050 for Metal/compute** through [NullMoth](https://github.com/nullmoth/nvidia-macos-driver) 3.1, alongside
+- **RTX 4050 for Metal/compute** through [NullMoth](https://github.com/nullmoth/nvidia-macos-driver) **3.2**, alongside
   the UHD: Metal 3, about 4.9 TFLOPS.
   - **As an external GPU (`-g15egpu`):** apps with "Prefer External GPU" in Finder > Get Info run on the RTX; everything
     else stays on the UHD. NullMoth's default app list (`*`) is fine with it.
-  - Add `BOOST=0` to `/Library/GPUBundles/nvmtl/nvrm610.conf` so the RTX idles at P8 while it is on (about 12 W less).
-  - Optional, not in this EFI: the `g15-lazy-31` branch of my
-    [NullMoth fork](https://github.com/rodgod-rr/nvidia-macos-driver/tree/g15-lazy-31) replaces NullMoth's Metal plugin
-    so that listing the GPUs no longer wakes the RTX (only real use does).
+  - `-g15fbsrwc`: stopping the RTX took 3.6-5.3 s (NullMoth cleared its 75 MB VRAM save area through an uncached
+    mapping); `G15PM` maps it write-combined and the stop takes about 0.5 s.
+  - Optional, not in this EFI: the `g15-intel-32` branch of my
+    [NullMoth fork](https://github.com/rodgod-rr/nvidia-macos-driver) replaces NullMoth's Metal plugin so that listing
+    the GPUs no longer wakes the RTX (only real use does), and NVIDIA's video decoder (NVDEC) is used only when an app
+    asks for it.
 - **RTX powered off when idle.** NullMoth's own RTD3 cannot cut power on this laptop
   ([nullmoth#428](https://github.com/nullmoth/nvidia-macos-driver/issues/428)). Two ways that work here:
   - **With stock NullMoth (this EFI):** G15.app's "RTX ( Desligada | Ligada | Automática )" selector. Auto turns it off
     after 30 s idle on battery or 5 min on AC: `G15Fan` suspends it through NullMoth's sleep code and cuts power
     (`PG01._OFF`, boot-arg `-g15fan-rtxpm-corte`); `G15PM` turns it back on (about 1.2 s) when an app makes its first
     real GPU call. G15.app's "App na RTX" card can pause a background app that keeps the RTX busy.
-  - **With NVIDIA's own GC6 (what I use, needs my NVRM build, not included):** an NVRM built from the
-    [`g15-gc6-31` branch](https://github.com/rodgod-rr/nvidia-macos-driver/tree/g15-gc6-31) lets NVIDIA's resource
-    manager decide and do the whole transition (GC6 with VRAM kept, then power cut); any GPU use brings it back in about
-    1.2 s with no desktop stutter. Boot-args, only with that NVRM: `nvrmdynpm=2 nvrmnvpcf=1
+  - **With NVIDIA's own GC6 (what I use, needs my NVRM build, not included):** an NVRM built from the `g15-gc6-32`
+    branch of my [NullMoth fork](https://github.com/rodgod-rr/nvidia-macos-driver) lets NVIDIA's resource manager decide
+    and do the whole transition (GC6 with VRAM kept, then power cut); any GPU use brings it back in about 1.2 s with no
+    desktop stutter. Boot-args, only with that NVRM: `nvrmdynpm=2 nvrmnvpcf=1
     nvregdwords=DynamicPowerManagement=3;DynamicPowerManagementVideoMemoryThreshold=0;PCIEPowerControl_8086a7190bf81028=39`.
   - **On battery with the RTX off:** about 1.2-1.7 W of CPU package with the screen on and 1.5-1.7 W with it off.
   - A Logitech Lightspeed USB receiver (`046d:c539`) adds about 2 W: it polls at a fixed 1000 Hz and never lets USB
@@ -67,16 +70,23 @@ and panel may differ, and the DSDT here was dumped from my machine. What changed
   - Needs my WhateverXe fork, `SSDT-DeepIdle` and `SSDT-LIDWAKE`; the RTX is powered off during sleep by `G15Fan` +
     `SSDT-RTXKEXT`.
   - Display sleep without system sleep works too.
-- **Video:** H.264 and HEVC hardware decode (YouTube up to 1080p in Safari), H.264 hardware encode, Live Text / Vision,
-  the Apple TV app, App Store videos and video screen savers. The VA driver needs the post-install patches.
+- **Video:** H.264 and HEVC hardware decode, H.264 hardware encode, Live Text / Vision (see "What partly works"), the
+  Apple TV app, App Store videos and video screen savers. The VA driver needs the post-install patches.
+  - **VP9 hardware decode** (YouTube up to 4K in Safari and Chrome) is a separate, optional project:
+    [XeVP9](https://github.com/rodgod-rr/XeVP9). It is not in this kit; I run it with AMFI on (see
+    [AMFI and your own keys](#amfi-and-your-own-signing-keys)).
   - Apple Music with FairPlay also works on my machine, but it needs Apple's Tiger Lake VAME bundle, which is not
     included here.
 - **Audio** (`AudShim` + the `XeSpeakers` HAL plug-in): internal speakers with volume and mute, internal microphone
   with DeepFilterNet3 noise suppression, and the headphone jack with automatic switching and headset microphone.
 - **Connectivity:** Wi-Fi (AirportItlwm), Bluetooth, Ethernet (RTL8111), USB, iMessage and FaceTime.
-  - `G15PM` lets the Bluetooth controller, the webcam and the keyboard-light controller suspend when idle (macOS never
-    sets an idle policy on them), so leaving Bluetooth on costs no extra power. `sudo sysctl debug.g15btidle=0` and
-    `debug.g15usbidle=0` turn this off.
+  - **Bluetooth on without the extra 5 W:** the Bluetooth controller never suspended on macOS (about 7.6 W of package
+    with Bluetooth on). The kexts here come from my
+    [IntelBluetoothFirmware fork](https://github.com/rodgod-rr/IntelBluetoothFirmware/tree/usb-idle) (2.5.3 plus USB
+    idle; also sent upstream), which lets the controller suspend after 2 s idle (`ibtidle=ms` changes it): about
+    1.8-2.0 W with Bluetooth on, mouse over Bluetooth working.
+  - `G15PM` does the same for the webcam and the keyboard-light controller (`sudo sysctl debug.g15usbidle=0` turns it
+    off).
 - **Input:** keyboard (VoodooPS2), touchpad (VoodooI2C, GPIO interrupt mode), and the Fn keys F5 / F9 / F10 through
   G15.app.
 - **Keyboard lighting** (G15.app → "Luz do teclado…"): one color or 4 zones, the controller's effects (static,
@@ -85,33 +95,70 @@ and panel may differ, and the DSDT here was dumped from my machine. What changed
 - **Power and thermals:** battery status and charging; HWP with full turbo, C8/C10 and EPP per profile (`G15PM`); fans
   and thermal profiles (Battery, Quiet, Balanced, Performance, G-Mode) through Dell WMAX (`G15Fan`); CPU/RTX
   temperatures in the menu bar (G15.app).
-- **P-cores and E-cores** through [IntelHybridCores](https://github.com/rodgod-rr/IntelHybridCores): background work
-  runs on the E-cores and the foreground on the P-cores. `hcmode=4` keeps background work on the E-cores only (about
-  half the package power under heavy background load); `hcmode=2` makes it a preference; `hcpower=4,2` switches between
-  them on battery and AC. Activity Monitor shows Performance and Efficiency cores; System Information shows 10 cores,
-  16 threads. CpuTopologyRebuild is included but must stay disabled.
-- **Dual boot with Fedora** on a separate NVMe, chosen from the Dell F12 menu.
+- **P-cores and E-cores** through [IntelHybridCores](https://github.com/rodgod-rr/IntelHybridCores) 0.4.1: background
+  work runs on the E-cores and the foreground on the P-cores. `hcmode=4` keeps background work on the E-cores only
+  (about half the package power under heavy background load); `hcmode=2` makes it a preference; `hcpower=4,2` switches
+  between them on battery and AC. Activity Monitor shows Performance and Efficiency cores; System Information shows 10
+  cores, 16 threads. CpuTopologyRebuild is not used.
+  - **Package power limit (`hcpl1=55,157`):** the BIOS caps the long-term limit (PL1) at 55 W and leaves the real one
+    to Dell's Windows software; this sets 55 W on battery and 157 W on AC, as on Windows. More heat under sustained
+    load: remove it or use a lower AC value if you prefer it cooler.
+- **Dual boot with Windows** on a separate NVMe, chosen from the Dell F12 menu.
 
 ## What partly works
 
 - **HDMI (wired to the RTX):** a cable connected at boot works (extended and mirrored, resolution changes, unplug and
-  replug). A cable connected after a boot without one needs a WindowServer restart
-  ([nullmoth#288](https://github.com/nullmoth/nvidia-macos-driver/issues/288)); #288 also describes a workaround. The
-  RTX must be on: with the selector, pick "Ligada" before connecting.
+  replug). After a boot without a cable, NullMoth 3.2 sees a new cable
+  ([nullmoth#288](https://github.com/nullmoth/nvidia-macos-driver/issues/288)), but the picture only shows up after a
+  WindowServer restart (`sudo killall -9 WindowServer`, which logs you out). The RTX must be on: with the selector,
+  pick "Ligada" before connecting.
+- **Live Text / Vision text recognition on the UHD:** the newer, more accurate text recognition gives wrong or empty
+  results when it runs on the UHD's Metal (the same binary is right on the CPU or the RTX). It worked with Graphics
+  0.4.4 and WhateverXe 0.8.2; the cause is not found yet. The fast recognition mode is right.
 - **Boot logo:** the Apple logo is drawn a few times in a row when the UHD takes over from the firmware
   ([WhateverXe#131](https://github.com/b00t0x/WhateverXe/issues/131)).
 - **Camera/microphone permissions:** with AMFI relaxed, macOS does not show its permission prompt to third-party apps.
-  G15.app shows its own prompt and writes the permission. (Running with AMFI on, with
-  [AMFIAnchor](https://github.com/b00t0x/AMFIAnchor) and the GPU bundles signed by your own certificate authority, brings
-  back macOS's own prompt; that needs your own keys, so it is not set up here.)
+  G15.app shows its own prompt and writes the permission. With AMFI on, macOS's own prompt comes back.
 
 ## What does not work
 
-- **Prime Video app / FairPlay Streaming** (error -15842). Use Chrome, Firefox or Edge.
-- **VP9 / AV1 hardware decode**, so Safari does not offer YouTube above 1080p.
+- **FairPlay video** (Prime Video app, Apple TV+ and protected video in Safari, error -15842). Apple's key server
+  needs a Mac with a T2/Apple silicon identity; there is no local fix. Protected video plays in **Chrome** (Widevine),
+  but on my machine only with AMFI on (see below).
+- **AV1 hardware decode**, and 10-bit VP9.
 - **Hibernation** (not set up, `hibernatemode 0`).
 - **Not tested:** HDMI audio, FileVault, Sidecar, AirDrop and Handoff. (The G15 5530 has no card reader and no video
   output on USB-C.)
+
+## AMFI and your own signing keys
+
+This EFI runs with AMFI relaxed (`amfi_get_out_of_my_way=1` + `AMFIPass-Mod`) and SIP partly off
+(`csr-active-config` 0x0A43), because the post-install re-signs the patched GPU bundles ad hoc. That is enough for
+everything in "What works", but it lowers your security, and some things need AMFI on:
+
+- **Protected video in Chrome** (Widevine: Prime Video, Netflix and others): played with AMFI on, did not play with AMFI
+  relaxed (one test; Safari's FairPlay video does not work either way, see above).
+- **VP9 by hardware ([XeVP9](https://github.com/rodgod-rr/XeVP9))**: tested only with AMFI on.
+- **macOS's own camera/microphone prompt** for third-party apps.
+
+To run with AMFI on, every file that was patched or re-signed must be signed by a certificate authority that AMFI
+trusts, and that has to be **your own**. I do not ship my keys and you should not use anyone else's:
+
+1. Create your own root CA, intermediate and code-signing certificate, as described in
+   [AMFIAnchor's signing guide](https://github.com/b00t0x/AMFIAnchor/blob/main/Docs/Signing.md). Keep the private keys
+   off the EFI and out of any repository.
+2. Add [AMFIAnchor](https://github.com/b00t0x/AMFIAnchor) (Lilu plugin) and an anchor kext with **your** root CA (a kext
+   with only an Info.plist, as in AMFIAnchor's docs) to `EFI/OC/Kexts` and `config.plist`, right after Lilu.
+3. Sign with your identity everything that is not Apple-signed anymore: the patched VA and Metal drivers and the
+   stencil shim in `/Library/GPUBundles`, XeVP9's library if you use it, NullMoth's kexts and Metal plugin
+   (`NVMTLDriver`, `libvulkan*`), then rebuild the auxiliary kext collection (`kmutil`). Re-sign again after every
+   reinstall or update of those components.
+4. Boot once with AMFI still relaxed and check that AMFIAnchor loaded your anchor
+   (`ioreg -r -c AMFIAnchor -l`: `InstallStatus 1`, your anchor counted, none rejected).
+5. Remove `amfi_get_out_of_my_way=1` from the boot-args. Keep a way back: a USB stick with this EFI as it is.
+
+A missed file shows up as a process killed with "Code Signature Invalid" (for example WindowServer in a loop, black
+screen at boot): boot from the stick and sign it.
 
 ## Will it work on my G15?
 
@@ -149,31 +196,28 @@ still works).
    same two changes, or remove `DSDT.aml` from `ACPI > Add` and accept that brightness keys and sleep may break.
 5. **Install macOS** from the stick (F12 boot menu), then boot the new install through the stick.
 6. **Copy the EFI to the SSD**, this time with the **system** `config.plist` (and your SMBIOS). Boot from the SSD.
-7. **Install WhateverXe Graphics 0.4.4** ([releases](https://github.com/b00t0x/WhateverXe-Graphics/releases)) and
-   reboot.
-8. **Run the post-install** (next section), then install NullMoth 3.1 with its own installer and add `BOOST=0` to
-   `/Library/GPUBundles/nvmtl/nvrm610.conf`.
+7. **Install WhateverXe Graphics 0.4.6** ([releases](https://github.com/b00t0x/WhateverXe-Graphics/releases); the
+   WhateverXe 0.8.7 in this EFI needs it) and reboot.
+8. **Run the post-install** (next sections), then install NullMoth 3.2 with its own installer.
 
 ### Boot-args of the system config
 
 ```
-keepsyms=1 debug=0x100 msgbuf=4194304 -g15diag IGLogLevel=3 -allow3d -disablegfxfirmware
-amfi_get_out_of_my_way=1 gfxrst=1 -g15pm -igfxdvmt -wexdbg wexblmin=4900 -wex-blmin=4900 nvfb=1 nvaccel=1 acpi=0xC
--g15fan-rtxpm-corte -nvmefaspm wexg15psr=3 wexg15unstick=31 hcmode=4 -wex-g15-gsync -wex-g15-ccsreset-off
--wex-g15-noccs -g15egpu nvfbheads=4
+keepsyms=1 debug=0x100 msgbuf=4194304 -g15diag IGLogLevel=3 -allow3d amfi_get_out_of_my_way=1 gfxrst=1 -g15pm
+-igfxdvmt -wexdbg wexblmin=4900 -wex-blmin=4900 nvfb=1 nvaccel=1 acpi=0xC -g15fan-rtxpm-corte -nvmefaspm wexg15psr=3
+wexg15unstick=31 -wex-g15-gsync -wex-g15-ccsreset-off -wex-g15-noccs nvfbheads=4 -g15fbsrwc -g15hyb-off hcmode=4
+hcpower=4,2 hcpl1=55,157 -g15egpu
 ```
 
-- Required: `-allow3d -disablegfxfirmware amfi_get_out_of_my_way=1 -igfxdvmt gfxrst=1 -g15pm wexblmin=4900
-  -wex-blmin=4900 nvfb=1 nvaccel=1`.
-- Strongly recommended: `-wex-g15-noccs` (GPU hang fix).
+- Required: `-allow3d amfi_get_out_of_my_way=1 -igfxdvmt gfxrst=1 -g15pm wexblmin=4900 -wex-blmin=4900 nvfb=1
+  nvaccel=1`. GuC 70 needs no boot-arg (XeGuC turns itself on); `-disablegfxfirmware` turns it off.
+- Strongly recommended: `-wex-g15-noccs` (compute engine off).
 - Optional: `-g15fan-rtxpm-corte` (cut RTX power when idle), `wexg15psr=3` (PSR), `wexg15unstick=31` (helps GPU
-  hang recovery), `hcmode=4` (IntelHybridCores mode), `-g15egpu` (RTX as an external GPU), `nvfbheads=4` (NullMoth's
-  recommended display heads), `-nvmefaspm` (ASPM L1 on both NVMe drives), `-wex-g15-gsync -wex-g15-ccsreset-off`
-  (GPU reset details in the WhateverXe fork).
+  hang recovery), `-g15egpu` (RTX as an external GPU), `nvfbheads=4` (NullMoth's recommended display heads),
+  `-g15fbsrwc` (faster RTX stop), `-nvmefaspm` (ASPM L1 on both NVMe drives), `-wex-g15-gsync -wex-g15-ccsreset-off`
+  (GPU reset details in the WhateverXe fork), `hcmode=4 hcpower=4,2 hcpl1=55,157` (IntelHybridCores) and
+  `-g15hyb-off` (leaves P/E-core scheduling to IntelHybridCores instead of `G15PM`).
 - Logging only, safe to remove: `keepsyms=1 debug=0x100 msgbuf=4194304 -g15diag IGLogLevel=3 -wexdbg acpi=0xC`.
-
-SIP is partly disabled (`csr-active-config` 0x0A43) and AMFI is relaxed, because the GPU bundles are re-signed ad hoc.
-Know what that means for your security.
 
 ## EFI contents
 
@@ -188,32 +232,37 @@ Know what that means for your security.
   - `SSDT-BTRK`: holds the Intel Bluetooth in reset while it is off (about 0.5 W less).
 - `EFI/OC/Kexts`:
   - Lilu 1.7.3, VirtualSMC 1.3.9 (+ SMCBatteryManager, SMCProcessor), RestrictEvents 1.1.7, NVMeFix 1.1.4.
-  - AirportItlwm 2.4.0, IntelBluetoothFirmware / IntelBTPatcher 2.5.3, BlueToolFixup 2.7.3, RealtekRTL8111 3.0.0.
+  - AirportItlwm 2.4.0, BlueToolFixup 2.7.3, RealtekRTL8111 3.0.0.
+  - IntelBluetoothFirmware / IntelBTPatcher from my
+    [fork](https://github.com/rodgod-rr/IntelBluetoothFirmware/tree/usb-idle) (2.5.3 + USB idle).
   - USBToolBox 1.2.0 + UTBDefault, XHCI-unsupported.
   - VoodooPS2Controller 2.3.8, VoodooI2C 2.9.1 + VoodooI2CHID, BrightnessKeys 1.0.4.
   - AMFIPass-Mod 1.4.1.
   - WhateverGreen 1.7.2: only for `config-install.plist`.
-  - **My builds** (sources in `src/`):
+  - **My builds:**
     - `WhateverXe` (fork above).
-    - `G15Fan`: fans and thermal profiles via Dell WMAX, RTX power cut, EC wake arming, keyboard-light timeout.
-    - `G15PM`: CPU power management (HWP, turbo, C-states, EPP; the XE-PM part of NootedGreen), the RTX hooks, and USB
-      idle for Bluetooth, webcam and keyboard light.
-    - `AudShim`: speakers, microphone, headphone jack and headset microphone.
-    - `IntelHybridCores`: P-core/E-core scheduling ([repository](https://github.com/rodgod-rr/IntelHybridCores)).
-    - `G15AGPMIgpu`: AGPM profile for the UHD (RC6).
+    - `XeGuC` + `XeGuCFirmware` 0.1.0 ([repository](https://github.com/rodgod-rr/XeGuC)): GuC 70 scheduling, SLPC
+      and GuC RC6; the firmware kext carries Intel's `tgl_guc_70.bin`, unmodified.
+    - `G15Fan` (source in `src/`): fans and thermal profiles via Dell WMAX, RTX power cut, EC wake arming,
+      keyboard-light timeout.
+    - `G15PM` (source in `src/`): CPU power management (HWP, turbo, C-states, EPP; the XE-PM part of NootedGreen), the
+      RTX hooks, and USB idle for the webcam and keyboard light.
+    - `AudShim` (source in `src/`): speakers, microphone, headphone jack and headset microphone.
+    - `IntelHybridCores` ([repository](https://github.com/rodgod-rr/IntelHybridCores)): P-core/E-core scheduling and
+      the package PL1.
 
 NullMoth (the RTX driver) is not in the EFI; its installer puts it in `/Library/Extensions`.
 
 ## Post-install (in macOS)
 
-Run it after installing WhateverXe Graphics 0.4.4, from this repository's folder:
+Run it after installing WhateverXe Graphics 0.4.6, from this repository's folder:
 
 ```
 sudo bash install-macos.sh check      # shows what is installed, changes nothing
 sudo bash install-macos.sh install    # applies everything, then reboot
 ```
 
-1. **Metal driver:** nothing to apply; `check` confirms Graphics 0.4.4
+1. **Metal driver:** nothing to apply; `check` confirms the Metal leak fix that the package has carried since 0.4.4
    ([WhateverXe#47](https://github.com/b00t0x/WhateverXe/issues/47)).
 2. **VA driver patches** (`post-install/macos-patch-wex-va.sh`): fix H.264 hardware decode on Tahoe and two crashes
    in the video service. The original driver is backed up to `/Library/G15-uhd` and every patch checks its bytes first.
@@ -225,20 +274,25 @@ sudo bash install-macos.sh install    # applies everything, then reboot
    kexts.
 6. **pmset:** battery display 3 min / sleep 5 min, AC display 5 min / sleep 15 min, `hibernatemode 0`, `standby 0`.
 
-**Reinstalling WhateverXe Graphics undoes steps 2-3:** run `install-macos.sh install` again afterwards.
+**Reinstalling WhateverXe Graphics undoes steps 2-3:** run `install-macos.sh install` again afterwards. With AMFI on,
+sign again with your own identity afterwards (see [AMFI and your own keys](#amfi-and-your-own-signing-keys)).
 
 To rebuild `prebuilt/`: `src/G15.app/build.sh`, `src/AudShim/XeSpeakers/build.sh`, `src/stencilfix/build-mac.sh`.
 
 ## Credits
 
 [Acidanthera](https://github.com/acidanthera) (OpenCore, Lilu, VirtualSMC and friends),
-[b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe), [NullMoth](https://github.com/nullmoth/nvidia-macos-driver),
-[OpenIntelWireless](https://github.com/OpenIntelWireless), [VoodooI2C](https://github.com/VoodooI2C/VoodooI2C),
-[USBToolBox](https://github.com/USBToolBox), [NootedGreen](https://github.com/sgiammori/NootedGreen) (XE-PM in G15PM),
+[b00t0x/WhateverXe](https://github.com/b00t0x/WhateverXe) and [AMFIAnchor](https://github.com/b00t0x/AMFIAnchor),
+[NullMoth](https://github.com/nullmoth/nvidia-macos-driver),
+[OpenIntelWireless](https://github.com/OpenIntelWireless) and
+[lshbluesky/IntelBluetoothFirmware](https://github.com/lshbluesky/IntelBluetoothFirmware),
+[VoodooI2C](https://github.com/VoodooI2C/VoodooI2C), [USBToolBox](https://github.com/USBToolBox),
+[NootedGreen](https://github.com/sgiammori/NootedGreen) (XE-PM in G15PM),
 [JulioNectar's XPS 13 Plus project](https://github.com/JulioNectar/Hackintosh-XPS13Plus-IrisXe-Tahoe) (AudShim origin),
 [Dortania](https://dortania.github.io/OpenCore-Install-Guide/).
 Each component keeps its own license. AudShim is under the "Thou Shalt Not Profit" license (see `src/AudShim`).
-WhateverXe.kext embeds the Intel ADL-S display microcontroller firmware (`adls_dmc_ver2_01.bin` from linux-firmware),
-redistributed under the Intel license in [`LICENSE.i915`](LICENSE.i915).
+WhateverXe.kext embeds the Intel ADL-S display microcontroller firmware (`adls_dmc_ver2_01.bin`) and XeGuCFirmware.kext
+the Intel GuC firmware (`tgl_guc_70.bin`), both from linux-firmware and redistributed under the Intel license in
+[`LICENSE.i915`](LICENSE.i915).
 
 Built with a lot of help from Claude (Anthropic). Use at your own risk.
