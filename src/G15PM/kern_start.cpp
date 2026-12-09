@@ -5,14 +5,10 @@
 #include "g15_filelog.hpp"
 
 extern void xePmInstall(KernelPatcher &);
-extern void rtd3Install();
 extern void rtxWakeInstall();
 extern void rtxRevokeInstall();
 extern void usbIdleInstall();
-extern void muxRmInstall();
 extern void fbsrInstall();
-extern void nvDsmInstall();
-extern void rmLogInstall();
 
 static const char *bootargOff[] {"-g15pmoff"};
 static const char *bootargDebug[] {"-g15pmdbg"};
@@ -32,13 +28,9 @@ PluginConfiguration ADDPR(config) {
 	[]() {
 		g15fl::init("g15pm");
 		lilu.onPatcherLoadForce([](void *, KernelPatcher &patcher) { xePmInstall(patcher); });
-		rtd3Install();
 		rtxWakeInstall();
 		rtxRevokeInstall();
 		usbIdleInstall();
-		muxRmInstall();
 		fbsrInstall();
-		rmLogInstall();
-		nvDsmInstall();
 	},
 };

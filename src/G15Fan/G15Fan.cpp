@@ -35,6 +35,7 @@
 //   escrita: {"KbdTimeout": segundos (0 = nunca)} nos dois (bateria e tomada); leitura: "KbdTimeout" = {Batt, AC} em s.
 #include <IOKit/IOService.h>
 #include <kern/thread_call.h>
+#include <sys/sysctl.h>
 #include <IOKit/IOLib.h>
 #include <pexpert/pexpert.h>
 #include <IOKit/IOMessage.h>
@@ -96,7 +97,11 @@ class G15Fan : public IOService {
     IOReturn muxQuery();
     IOReturn dsmProbe(UInt32 which);
     IOReturn muxTest(UInt32 secs);
-    IOReturn igpuPanel(int onPct);
+    IOReturn muxSet(UInt32 lado);
+    IOReturn muxRoute(UInt32 lado);
+public:
+    IOReturn igpuPanel(int onPct);   // publico: o diagnostico da troca do boot (muxDiagFn) le
+protected:
     IOReturn pmcDump();
     IOReturn pmcLtrIgnore(uint32_t mask);
 
@@ -480,7 +485,8 @@ bool G15Fan::start(IOService *provider) {
     { char pb[4]; if (PE_parse_boot_argn("-g15fan-rtd3probe", pb, sizeof pb)) g15Rtd3Probe(this, acpi); }   // diagnostico do RTD3
     { char b[4]; pepOff = PE_parse_boot_argn("-g15fan-pep-off", b, sizeof b); }   // sem os avisos de Modern Standby
     { char b[4]; rtxIdleCut = PE_parse_boot_argn("-g15fan-rtxpm-corte", b, sizeof b); }   // RtxPm com GOFF
-    { char b[4]; if (PE_parse_boot_argn("-g15muxrtx", b, sizeof b)) muxBootStart(this); }   // gmux: painel na RTX no boot
+    { char b[4];   // gmux: painel na RTX no boot; com -g15muxrtx-tarde so quando o NVRM carrega (G15PM pede "MuxBootNow")
+      if (PE_parse_boot_argn("-g15muxrtx", b, sizeof b) && !PE_parse_boot_argn("-g15muxrtx-tarde", b, sizeof b)) muxBootStart(this); }
     sleepNotifier = registerPrioritySleepWakeInterest(sleepWake, this);   // sempre (armar o EC); a RTX so com o SSDT
     if (acpi->validateObject("GOFF") == kIOReturnSuccess && acpi->validateObject("GONN") == kIOReturnSuccess) {
         hasRtx = true;
@@ -836,7 +842,7 @@ IOReturn G15Fan::muxQuery() {
     return kIOReturnSuccess;
 }
 
-// (17/11) Fase 2 do gmux (docs/GMUX-G15.md): {"MuxTest": N} (2..10 s) troca o painel para a RTX (MXDS(0x11): EC3B =
+// (17/11) Fase 2 do gmux (docs/GMUX-G15.md): {"MuxTest": N} (2..30 s; era 10 ate 05/12) troca o painel para a RTX (MXDS(0x11): EC3B =
 // 0x11) e um thread_call devolve para a UHD depois de N s (MXDS(0x01): EC3B = 0x10), sem depender da tela. Le MXDS(0)
 // antes, logo depois da troca e depois da volta. Registro "MuxTest". DNS (NVIDIA DDS): bit 4 = 1 dGPU, 0 iGPU.
 static IOACPIPlatformDevice *muxLcd() {
@@ -871,6 +877,8 @@ static void muxBackFn(thread_call_param_t, thread_call_param_t) {
 // enumerar (como o SSDT do PR #184 do NullMoth): a RTX ganha framebuffer para o 0x200 e a UHD mantem o seu FB0 vazio.
 // Seguranca: se em 120 s nao houver nenhum NVRMNVDAFramebuffer registrado, devolve o painel a UHD (MXDS(0x01)).
 // Registro "MuxBoot".
+static void muxAuxProxy(int modo);
+static bool muxAuxOn();
 static thread_call_t gMuxBootCheck = nullptr;
 static G15Fan *gMuxBootFan = nullptr;
 static void muxBootCheckFn(thread_call_param_t, thread_call_param_t) {
@@ -884,7 +892,7 @@ static void muxBootCheckFn(thread_call_param_t, thread_call_param_t) {
     IOReturn r = kIOReturnSuccess; UInt32 st = 0xFFFFFFFF, back = 0xFFFFFFFF;
     if (lcd) {
         st = muxCall(lcd, 0x00, &r);
-        if (!nfb) { back = muxCall(lcd, 0x01, &r); IOSleep(200); st = muxCall(lcd, 0x00, &r); }
+        if (!nfb) { back = muxCall(lcd, 0x01, &r); muxAuxProxy(1); IOSleep(200); st = muxCall(lcd, 0x00, &r); }
         lcd->release();
     }
     char b[160];
@@ -892,12 +900,60 @@ static void muxBootCheckFn(thread_call_param_t, thread_call_param_t) {
     if (gMuxBootFan) gMuxBootFan->setProperty("MuxBoot", b);
     LOG("mux boot: %s (volta 0x%x)", b, back);
 }
+// (07/12) Opcao A: com a tela preta nao da para olhar ao vivo; 5/15/40/100 s depois da troca do boot grava no log em
+// arquivo o AGC (HybridMuxAgc), o proxy de AUX (G15AuxProxy) e a energia/PWM do painel pelo PCH (IgpuPanel, so leitura).
+static thread_call_t gMuxDiag = nullptr;
+static unsigned gMuxDiagN = 0;
+static void muxDiagFn(thread_call_param_t, thread_call_param_t) {
+    static const unsigned at[] = {5, 15, 40, 100};
+    auto root = IORegistryEntry::getRegistryRoot();
+    char b[300]; int n = 0;
+    auto agc = root ? root->getProperty("HybridMuxAgc") : nullptr;
+    if (auto s = OSDynamicCast(OSString, agc)) n = snprintf(b, sizeof b, "agc %s", s->getCStringNoCopy());
+    else if (auto d = OSDynamicCast(OSData, agc)) n = snprintf(b, sizeof b, "agc %.*s", (int)d->getLength(), (const char *)d->getBytesNoCopy());
+    else n = snprintf(b, sizeof b, "agc -");
+    auto px = root ? OSDynamicCast(OSData, root->getProperty("G15AuxProxy")) : nullptr;
+    if (px && px->getLength() >= 36 && n > 0 && n < (int)sizeof b) {
+        auto v = (const uint32_t *)px->getBytesNoCopy();
+        snprintf(b + n, sizeof b - n, " | proxy modo %u bytes %u edid %u lidas %u escritas %u faltas %u ult 0x%x edidserv %u hpd %u",
+                 v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8]);
+    }
+    LOG("mux diag +%us: %s", at[gMuxDiagN], b);
+    // cada IOFramebuffer: tem tela (filho IODisplayConnect), modo do WindowServer (IOFBCurrentPixelCount), primary-display
+    {
+        char f[300]; int fn = 0; f[0] = 0;
+        auto m = IOService::serviceMatching("IOFramebuffer");
+        auto it = m ? IOService::getMatchingServices(m) : nullptr;
+        OSSafeReleaseNULL(m);
+        while (auto fb = it ? OSDynamicCast(IOService, it->getNextObject()) : nullptr) {
+            bool tela = false;
+            if (auto ci = fb->getChildIterator(gIOServicePlane)) {
+                while (auto c = ci->getNextObject()) if (OSDynamicCast(IOService, c) && !strcmp(c->getMetaClass()->getClassName(), "IODisplayConnect")) tela = true;
+                ci->release();
+            }
+            auto px = OSDynamicCast(OSNumber, fb->getProperty("IOFBCurrentPixelCount"));
+            const char *cn = fb->getMetaClass()->getClassName();
+            if (fn >= 0 && fn < (int)sizeof f)
+                fn += snprintf(f + fn, sizeof f - fn, "%s@%s tela %d px %llu prim %d; ", strncmp(cn, "AppleIntel", 10) ? "NV" : "IG",
+                               fb->getLocation() ? fb->getLocation() : "?", tela, px ? px->unsigned64BitValue() : 0ULL,
+                               fb->getProperty("AAPL,primary-display") != nullptr);
+        }
+        OSSafeReleaseNULL(it);
+        LOG("mux diag +%us fbs: %s", at[gMuxDiagN], f);
+    }
+    if (gMuxBootFan) gMuxBootFan->igpuPanel(0);
+    if (++gMuxDiagN < 4) {
+        uint64_t dl; clock_interval_to_deadline(at[gMuxDiagN] - at[gMuxDiagN - 1], kSecondScale, &dl);
+        thread_call_enter_delayed(gMuxDiag, dl);
+    }
+}
 static void muxBootStart(G15Fan *fan) {
     gMuxBootFan = fan;
     auto lcd = muxLcd();
     if (!lcd) { fan->setProperty("MuxBoot", "sem LCD0"); LOG("mux boot: sem LCD0"); return; }
     IOReturn r0, r1, r2;
     UInt32 antes = muxCall(lcd, 0x00, &r0);
+    muxAuxProxy(2);                                    // WEX responde pelo painel antes de ele ir embora
     UInt32 v = muxCall(lcd, 0x11, &r1);
     IOSleep(100);
     UInt32 depois = muxCall(lcd, 0x00, &r2);
@@ -906,12 +962,33 @@ static void muxBootStart(G15Fan *fan) {
     snprintf(b, sizeof b, "boot: antes=%u troca=0x%x/%u depois=%u", antes, r1, v, depois);
     fan->setProperty("MuxBoot", b);
     LOG("mux boot: %s", b);
+    if (muxAuxOn() && !gMuxDiag) {
+        gMuxDiag = thread_call_allocate(muxDiagFn, nullptr);
+        if (gMuxDiag) { uint64_t dl; clock_interval_to_deadline(5, kSecondScale, &dl); thread_call_enter_delayed(gMuxDiag, dl); }
+    }
     if (!gMuxBootCheck) gMuxBootCheck = thread_call_allocate(muxBootCheckFn, nullptr);
     if (gMuxBootCheck) { uint64_t dl; clock_interval_to_deadline(120, kSecondScale, &dl); thread_call_enter_delayed(gMuxBootCheck, dl); }
 }
 
+// (07/12) -g15muxrtx-tarde: a troca do boot espera o driver da NVIDIA. A UHD sobe com o painel (imagem continua do
+// firmware ate o NVRM; FB0 da Intel com EDID/DPCD reais) e o G15PM, ao ver o NVRM carregar (antes do cache do MXDS e da
+// enumeracao do NVKMS), manda {"MuxBootNow": 1}. Aqui: MXDS(0x11) como o boot antigo e, 50 ms depois, numa thread_call,
+// hotplug 35 no WEX (FB0 da Intel offline, como a troca para a RTX do modo B). Registro "MuxBoot" / "MuxBootIntel".
+static bool gMuxIntelPending = false;   // -g15muxrtx-tarde: FB0 da Intel ainda "com o painel"
+static void muxBootLate(G15Fan *fan) {
+    static volatile SInt32 once = 0;
+    if (!OSCompareAndSwap(0, 1, &once)) return;
+    muxBootStart(fan);
+    // 07/12: o hotplug 35 no boot deu PANIC (invokeHotplugHandler -> metricsLog -> AGDC filtered_doDeviceAttribute com
+    // estado nulo: o AGDC ainda nao estava pronto). O FB0 da Intel nem aparece para o WindowServer no boot; o hotplug 35
+    // fica para a 1a troca para a UHD (muxRoute), com o sistema todo de pe.
+    if (muxAuxOn()) { fan->setProperty("MuxBootIntel", "proxy de AUX: FB0 da Intel fica online"); return; }
+    gMuxIntelPending = true;
+    fan->setProperty("MuxBootIntel", "pendente: hotplug 35 antes da 1a troca para a UHD");
+}
+
 IOReturn G15Fan::muxTest(UInt32 secs) {
-    if (secs < 2 || secs > 10) return kIOReturnBadArgument;
+    if (secs < 2 || secs > 30) return kIOReturnBadArgument;
     if (!gMuxBack) gMuxBack = thread_call_allocate(muxBackFn, nullptr);
     if (!gMuxBack) return kIOReturnNoMemory;
     if (thread_call_isactive(gMuxBack)) return kIOReturnBusy;
@@ -931,6 +1008,143 @@ IOReturn G15Fan::muxTest(UInt32 secs) {
     setProperty("MuxTest", gMuxLog);
     LOG("mux: %s (volta em %u s)", gMuxLog, secs);
     return r1;
+}
+
+// (05/12) gmux permanente: {"MuxSet": 1} painel na UHD (MXDS(0x01)), {"MuxSet": 2} na RTX (MXDS(0x11)), sem volta
+// automatica; cancela uma volta do MuxTest pendente. A ordem com as placas (quem solta antes) fica no tools/macos-mux-troca.sh.
+// Registro "MuxSet".
+// (07/12) Esperas da troca em ms, ajustaveis sem reiniciar: {"MuxDelays": [a,b,c,d,e]} (root ou usuario da sessao).
+// a: muxSet antes de reler o mux; uhd: b depois do nvrmfb_mux=1, c depois do hotplug 43 (antes do recover);
+// rtx: d depois do mux, e depois do hotplug 35 (antes do nvrmfb_mux=0). Registro "MuxDelays"; tempos em "MuxRoute".
+static UInt32 gMuxDelay[5] = {20, 50, 50, 50, 250};   // 07/12: afinado (UHD ~0,34 s, RTX ~0,97 s); RTX com menos de ~300 ms total piora
+IOReturn G15Fan::muxSet(UInt32 lado) {
+    if (lado != 1 && lado != 2) return kIOReturnBadArgument;
+    if (gMuxBack) thread_call_cancel(gMuxBack);
+    auto lcd = muxLcd();
+    if (!lcd) return kIOReturnNotFound;
+    IOReturn r0, r1, r2;
+    UInt32 antes = muxCall(lcd, 0x00, &r0);
+    UInt32 v = muxCall(lcd, lado == 2 ? 0x11 : 0x01, &r1);
+    if (gMuxDelay[0]) IOSleep(gMuxDelay[0]);
+    UInt32 depois = muxCall(lcd, 0x00, &r2);
+    lcd->release();
+    char b[120];
+    snprintf(b, sizeof b, "%s: antes=%u troca=0x%x/%u depois=%u", lado == 2 ? "rtx" : "uhd", antes, r1, v, depois);
+    setProperty("MuxSet", b);
+    LOG("mux: %s", b);
+    return r1;
+}
+
+// (06/12) gmux pelo AGC: {"MuxRoute": 1|2} faz a troca inteira na ordem do tools/macos-mux-troca.sh (quem perde o
+// painel solta, depois a outra assume), dentro do kernel. Quem chama e a HybridMux (boot-arg hmux-route=G15Fan) quando
+// o AppleMuxControl2 pede a troca; bloqueia ~1 s (a HybridMux chama numa thread_call). Registro "MuxRoute".
+// O XNU recusa (EPERM) escrita de dentro do kernel em sysctl sem CTLFLAG_KERN; os debug.* do WEX e do NVRMFB nao
+// tem. Liga o CTLFLAG_KERN no no' (lista exportada sysctl__debug_children) antes de escrever.
+extern struct sysctl_oid_list sysctl__debug_children;
+extern struct sysctl_oid_list sysctl__children;
+static char gSysDiag[200];
+static struct sysctl_oid *muxOidIn(struct sysctl_oid_list *l, const char *leaf, unsigned *cnt) {
+    struct sysctl_oid *o;
+    SLIST_FOREACH(o, l, oid_link) { (*cnt)++; if (o->oid_name && !strcmp(o->oid_name, leaf)) return o; }
+    return nullptr;
+}
+static int muxSysctl(const char *n, int v) {
+    const char *leaf = n + sizeof("debug.") - 1;
+    unsigned c1 = 0, c2 = 0;
+    struct sysctl_oid *o = muxOidIn(&sysctl__debug_children, leaf, &c1);
+    if (!o) {   // 2o caminho: raiz -> no' "debug" -> filhos
+        unsigned cr = 0;
+        if (auto dbg = muxOidIn(&sysctl__children, "debug", &cr)) o = muxOidIn((struct sysctl_oid_list *)dbg->oid_arg1, leaf, &c2);
+    }
+    size_t l = strlen(gSysDiag);
+    if (l < sizeof gSysDiag - 40)
+        snprintf(gSysDiag + l, sizeof gSysDiag - l, "%s:%u/%u/%s/%x ", leaf, c1, c2, o ? "ok" : "nao", o ? o->oid_kind : 0);
+    if (o) o->oid_kind |= CTLFLAG_KERN;   // os do WEX 39c7545 / NVRMFB 9835de28 ja vem com CTLFLAG_KERN
+    return sysctlbyname(n, nullptr, nullptr, &v, sizeof v);
+}
+// (07/12) Opcao A: com -wex-g15-auxproxy o WEX responde o AUX/EDID/HPD da porta 0 pelo painel enquanto ele esta na
+// RTX (debug.g15edp_auxproxy=2) e o FB0 da Intel continua online para o displaypolicyd/AGC. 2 antes de levar o painel
+// para a RTX, 1 assim que ele volta para a UHD. Registro "MuxAuxProxy".
+static bool muxAuxOn() { char b[4]; return PE_parse_boot_argn("-wex-g15-auxproxy", b, sizeof b); }
+static void muxAuxProxy(int modo) {
+    if (!muxAuxOn()) return;
+    int e = muxSysctl("debug.g15edp_auxproxy", modo);
+    char b[48]; snprintf(b, sizeof b, "modo %d: %d", modo, e);
+    if (gMuxBootFan) gMuxBootFan->setProperty("MuxAuxProxy", b);
+    LOG("mux: proxy de AUX %s", b);
+}
+// (07/12) Brilho: o AGDCBacklightControl (handler de "brightness" no PNLF) so' atende a tela cujo FB tem
+// "AAPL,primary-display"; quem poe/tira e' o AGC na troca dele (AppleMuxControl2 0xcdfc: no FB da placa atual,
+// junto do "ActiveGPU"). No modo B o AGC fica achando que a RTX esta ativa -> UHD sem brilho. Movemos a marca nos.
+// UHD = AppleIntelFramebuffer@0; RTX = FB nao-Intel que tinha a marca (guardado), senao o 1o NVRMNVDAFramebuffer.
+static IOService *gEgFb = nullptr;
+static int muxPrimary(UInt32 lado) {
+    IOService *ig = nullptr, *eg = nullptr;
+    OSDictionary *m = IOService::serviceMatching("IOFramebuffer");
+    OSIterator *it = m ? IOService::getMatchingServices(m) : nullptr;
+    OSSafeReleaseNULL(m);
+    while (OSObject *o = it ? it->getNextObject() : nullptr) {
+        auto fb = OSDynamicCast(IOService, o);
+        if (!fb) continue;
+        bool intel = !strcmp(fb->getMetaClass()->getClassName(), "AppleIntelFramebuffer");
+        if (intel) { const char *loc = fb->getLocation(); if (!ig && loc && !strcmp(loc, "0")) ig = fb; }
+        else if (fb->getProperty("AAPL,primary-display")) { if (gEgFb != fb) { OSSafeReleaseNULL(gEgFb); gEgFb = fb; fb->retain(); } }
+        else if (!eg && !strcmp(fb->getMetaClass()->getClassName(), "NVRMNVDAFramebuffer")) eg = fb;
+    }
+    if (gEgFb) eg = gEgFb;
+    int res = (ig ? 1 : 0) | (eg ? 2 : 0);
+    IOService *on = lado == 1 ? ig : eg, *off = lado == 1 ? eg : ig;
+    if (on && off) {
+        UInt32 zero = 0;
+        off->removeProperty("AAPL,primary-display");
+        on->setProperty("AAPL,primary-display", &zero, sizeof zero);
+        res |= 4;
+    }
+    OSSafeReleaseNULL(it);
+    return res;   // 7 = os dois achados e marca movida
+}
+static void muxBootIntelDo() {
+    gSysDiag[0] = 0;
+    int e = muxSysctl("debug.g15edp_hotplug", 35);
+    IOSleep(50);
+    char b[260]; snprintf(b, sizeof b, "hotplug 35 na 1a troca para a UHD: %d | %s", e, gSysDiag);
+    if (gMuxBootFan) gMuxBootFan->setProperty("MuxBootIntel", b);
+    LOG("mux boot: %s", b);
+    gMuxIntelPending = false;
+}
+IOReturn G15Fan::muxRoute(UInt32 lado) {
+    if (lado != 1 && lado != 2) return kIOReturnBadArgument;
+    if (!gMuxBootFan) gMuxBootFan = this;
+    int e0 = 0, e1 = 0, e2 = 0, e3 = 0;
+    IOReturn r;
+    gSysDiag[0] = 0;
+    int pd = muxPrimary(lado);                         // antes do hotplug: a tela nova ja nasce com brilho
+    uint64_t t0 = mach_absolute_time();
+    UInt32 t[5] = {};
+    auto ms = [&]() { uint64_t ns; absolutetime_to_nanoseconds(mach_absolute_time() - t0, &ns); return (UInt32)(ns / 1000000); };
+    if (lado == 1 && gMuxIntelPending) muxBootIntelDo();
+    if (lado == 1) {                                   // uhd
+        e0 = muxSysctl("debug.g15edp_hotplug", 256);   // plano sem forcar Y (boot com -yTileDisable)
+        r = muxSet(1); t[0] = ms(); muxAuxProxy(1);
+        e1 = muxSysctl("debug.nvrmfb_mux", 1); t[1] = ms(); if (gMuxDelay[1]) IOSleep(gMuxDelay[1]);
+        e2 = muxSysctl("debug.g15edp_hotplug", 43); t[2] = ms(); if (gMuxDelay[2]) IOSleep(gMuxDelay[2]);
+        e3 = muxSysctl("debug.g15edp_recover", 2); t[3] = ms();
+    } else {                                           // rtx
+        muxAuxProxy(2);
+        r = muxSet(2); t[0] = ms(); if (gMuxDelay[3]) IOSleep(gMuxDelay[3]);
+        // opcao A (proxy de AUX): o FB0 da Intel fica online pelo proxy; o hotplug 35 o derrubaria e o AGC deixaria de ver a UHD
+        if (!muxAuxOn()) { e2 = muxSysctl("debug.g15edp_hotplug", 35); if (gMuxDelay[4]) IOSleep(gMuxDelay[4]); }
+        t[2] = ms();
+        e1 = muxSysctl("debug.nvrmfb_mux", 0); t[1] = ms();
+    }
+    t[4] = ms();
+    char b[160];
+    snprintf(b, sizeof b, "%s: mux 0x%x sysctl %d/%d/%d/%d primary %d | ms mux %u nvrmfb %u hotplug %u recover %u fim %u",
+             lado == 2 ? "rtx" : "uhd", r, e0, e1, e2, e3, pd, t[0], t[1], t[2], t[3], t[4]);
+    setProperty("MuxRoute", b);
+    setProperty("MuxRouteSysctl", gSysDiag);
+    LOG("mux route: %s | %s", b, gSysDiag);
+    return r;
 }
 
 // (17/11) gmux: com o painel na RTX pelo mux, quem acende a energia e a luz de fundo do eDP no modo Hybrid e o PCH
@@ -1086,6 +1300,38 @@ IOReturn G15Fan::setProperties(OSObject *props) {
             IOUserClient::clientHasPrivilege(current_task(), kIOClientPrivilegeAdministrator) != kIOReturnSuccess)
             return kIOReturnNotPrivileged;
         return muxTest(n->unsigned32BitValue());
+    }
+    if (d->getObject("MuxBootNow")) {   // so do kernel (G15PM, carga do NVRM) e so com -g15muxrtx-tarde
+        char b[4];
+        if (current_task() != kernel_task) return kIOReturnNotPrivileged;
+        if (!PE_parse_boot_argn("-g15muxrtx-tarde", b, sizeof b)) return kIOReturnUnsupported;
+        muxBootLate(this);
+        return kIOReturnSuccess;
+    }
+    if (auto a = OSDynamicCast(OSArray, d->getObject("MuxDelays"))) {   // esperas da troca (ms), ver gMuxDelay
+        if (current_task() != kernel_task &&
+            IOUserClient::clientHasPrivilege(current_task(), kIOClientPrivilegeLocalUser) != kIOReturnSuccess &&
+            IOUserClient::clientHasPrivilege(current_task(), kIOClientPrivilegeAdministrator) != kIOReturnSuccess)
+            return kIOReturnNotPrivileged;
+        for (unsigned i = 0; i < 5 && i < a->getCount(); i++)
+            if (auto n = OSDynamicCast(OSNumber, a->getObject(i))) gMuxDelay[i] = n->unsigned32BitValue() > 3000 ? 3000 : n->unsigned32BitValue();
+        char b[80];
+        snprintf(b, sizeof b, "%u %u %u %u %u", gMuxDelay[0], gMuxDelay[1], gMuxDelay[2], gMuxDelay[3], gMuxDelay[4]);
+        setProperty("MuxDelays", b);
+        return kIOReturnSuccess;
+    }
+    if (auto n = OSDynamicCast(OSNumber, d->getObject("MuxRoute"))) {   // troca inteira: kernel (HybridMux), root ou usuario da sessao (G15.app)
+        if (current_task() != kernel_task &&
+            IOUserClient::clientHasPrivilege(current_task(), kIOClientPrivilegeLocalUser) != kIOReturnSuccess &&
+            IOUserClient::clientHasPrivilege(current_task(), kIOClientPrivilegeAdministrator) != kIOReturnSuccess)
+            return kIOReturnNotPrivileged;
+        return muxRoute(n->unsigned32BitValue());
+    }
+    if (auto n = OSDynamicCast(OSNumber, d->getObject("MuxSet"))) {   // gmux permanente: root ou usuario da sessao
+        if (IOUserClient::clientHasPrivilege(current_task(), kIOClientPrivilegeLocalUser) != kIOReturnSuccess &&
+            IOUserClient::clientHasPrivilege(current_task(), kIOClientPrivilegeAdministrator) != kIOReturnSuccess)
+            return kIOReturnNotPrivileged;
+        return muxSet(n->unsigned32BitValue());
     }
     if (d->getObject("DmiDump")) return dmiDump();                                   // so leitura (#87)
     if (d->getObject("PmcDump")) return pmcDump();                                   // so leitura (#87)

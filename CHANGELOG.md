@@ -2,6 +2,26 @@
 
 What changed in this EFI and why, newest first. The [README](README.md) describes only the current state.
 
+## 2026-12-09
+
+- **8 GB shared VRAM for the UHD** (`wexg15unimem=8191`, WhateverXe fork): macOS gives 1536 MB; values above 4095 MB
+  go through `IGMemoryManager::init` (64-bit field). Metal reports a 7168 MB working set; a 6 GB real-use test passed.
+- **Safari had no UHD Metal since Graphics 0.4.6:** the Metal driver links a new library, `CS`, which was missing
+  from the WebKit GPU sandbox list in WhateverXe; Safari's GPU process loaded no Metal driver and WebGL fell back to
+  OpenGL. `CS` added (found by macintelk in WhateverXe#294); the Metal driver now loads in Safari.
+- **Wa_14011060649** (IECP clock gating off on the video engine, as in Linux i915), in the WhateverXe fork; it is
+  re-applied after sleep. `-wex-g15-noiecp` turns it off.
+- **Semaphore-wait watchdog** in the WhateverXe fork (`debug.g15semkick`, `-wex-g15-nosemkick`): releases the
+  render/copy engine if it sits on a semaphore wait for 1 s. It has not fired with GuC 70 on; it is a safety net.
+- **`-wex-tgl-no-posh`** (moliyu, WhateverXe#294) added to the boot-args, and the CCS0 forcewake underflow fix from
+  coolchenK (WhateverXe#298) ported.
+- **XeGuC 0.1.1** (was 0.1.0): a register read of `0xC000` during the watchdog is confirmed before it is treated as a
+  dead GPU (false panic after sleep).
+- **IntelHybridCores 0.4.2** (P/E labels without `hw.perflevel1`).
+- `G15PM`: old modules removed (old mux, NullMoth 2.9 RTD3, `_DSM`, RM file log); none of their boot-args were in
+  use. `-g15hyb-off` removed from the boot-args (no longer read since G15PM dropped the hybrid code).
+- `G15Fan`: mux switch support (`MuxSet`) for my own tests; off unless asked.
+
 ## 2026-12-04
 
 - **GuC 70 firmware scheduling, on by default** ([XeGuC](https://github.com/rodgod-rr/XeGuC) 0.1.0, new kexts

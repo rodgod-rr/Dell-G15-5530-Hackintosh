@@ -20,7 +20,7 @@ and panel may differ, and the DSDT here was dumped from my machine. What changed
 
 ## What works
 
-- **Intel UHD graphics with acceleration:** Metal 2, QE/CI, 1536 MB shared VRAM, internal panel at 120 Hz, brightness
+- **Intel UHD graphics with acceleration:** Metal 2, QE/CI, 8 GB shared VRAM (`wexg15unimem=8191`; Metal sees 7 GB), internal panel at 120 Hz, brightness
   keys and slider, Night Shift.
   - Uses [WhateverXe](https://github.com/b00t0x/WhateverXe) through my fork
     [rodgod-rr/WhateverXe `g15-guc70`](https://github.com/rodgod-rr/WhateverXe/tree/g15-guc70) (WhateverXe 0.8.7
@@ -205,8 +205,8 @@ still works).
 ```
 keepsyms=1 debug=0x100 msgbuf=4194304 -g15diag IGLogLevel=3 -allow3d amfi_get_out_of_my_way=1 gfxrst=1 -g15pm
 -igfxdvmt -wexdbg wexblmin=4900 -wex-blmin=4900 nvfb=1 nvaccel=1 acpi=0xC -g15fan-rtxpm-corte -nvmefaspm wexg15psr=3
-wexg15unstick=31 -wex-g15-gsync -wex-g15-ccsreset-off -wex-g15-noccs nvfbheads=4 -g15fbsrwc -g15hyb-off hcmode=4
-hcpower=4,2 hcpl1=55,157 -g15egpu
+wexg15unstick=31 -wex-g15-gsync -wex-g15-ccsreset-off -wex-g15-noccs nvfbheads=4 -g15fbsrwc hcmode=4
+hcpower=4,2 hcpl1=55,157 -g15egpu -wex-tgl-no-posh wexg15unimem=8191
 ```
 
 - Required: `-allow3d amfi_get_out_of_my_way=1 -igfxdvmt gfxrst=1 -g15pm wexblmin=4900 -wex-blmin=4900 nvfb=1
@@ -215,8 +215,9 @@ hcpower=4,2 hcpl1=55,157 -g15egpu
 - Optional: `-g15fan-rtxpm-corte` (cut RTX power when idle), `wexg15psr=3` (PSR), `wexg15unstick=31` (helps GPU
   hang recovery), `-g15egpu` (RTX as an external GPU), `nvfbheads=4` (NullMoth's recommended display heads),
   `-g15fbsrwc` (faster RTX stop), `-nvmefaspm` (ASPM L1 on both NVMe drives), `-wex-g15-gsync -wex-g15-ccsreset-off`
-  (GPU reset details in the WhateverXe fork), `hcmode=4 hcpower=4,2 hcpl1=55,157` (IntelHybridCores) and
-  `-g15hyb-off` (leaves P/E-core scheduling to IntelHybridCores instead of `G15PM`).
+  (GPU reset details in the WhateverXe fork), `hcmode=4 hcpower=4,2 hcpl1=55,157` (IntelHybridCores),
+  `-wex-tgl-no-posh` (POSH off on render contexts, from moliyu, WhateverXe#294) and `wexg15unimem=8191` (UHD shared
+  memory in MB; without it macOS gives 1536 MB).
 - Logging only, safe to remove: `keepsyms=1 debug=0x100 msgbuf=4194304 -g15diag IGLogLevel=3 -wexdbg acpi=0xC`.
 
 ## EFI contents
@@ -241,7 +242,7 @@ hcpower=4,2 hcpl1=55,157 -g15egpu
   - WhateverGreen 1.7.2: only for `config-install.plist`.
   - **My builds:**
     - `WhateverXe` (fork above).
-    - `XeGuC` + `XeGuCFirmware` 0.1.0 ([repository](https://github.com/rodgod-rr/XeGuC)): GuC 70 scheduling, SLPC
+    - `XeGuC` + `XeGuCFirmware` 0.1.1 ([repository](https://github.com/rodgod-rr/XeGuC)): GuC 70 scheduling, SLPC
       and GuC RC6; the firmware kext carries Intel's `tgl_guc_70.bin`, unmodified.
     - `G15Fan` (source in `src/`): fans and thermal profiles via Dell WMAX, RTX power cut, EC wake arming,
       keyboard-light timeout.

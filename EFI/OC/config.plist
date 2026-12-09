@@ -1201,7 +1201,7 @@
 				AAAAAAAAAAAAAAAAAAA=
 				</data>
 				<key>boot-args</key>
-				<string>keepsyms=1 debug=0x100 msgbuf=4194304 -g15diag IGLogLevel=3 -allow3d amfi_get_out_of_my_way=1 gfxrst=1 -g15pm -igfxdvmt -wexdbg wexblmin=4900 -wex-blmin=4900 nvfb=1 nvaccel=1 acpi=0xC -g15fan-rtxpm-corte -nvmefaspm wexg15psr=3 wexg15unstick=31 -wex-g15-gsync -wex-g15-ccsreset-off -wex-g15-noccs nvfbheads=4 -g15fbsrwc -g15hyb-off hcmode=4 hcpower=4,2 hcpl1=55,157 -g15egpu</string>
+				<string>keepsyms=1 debug=0x100 msgbuf=4194304 -g15diag IGLogLevel=3 -allow3d amfi_get_out_of_my_way=1 gfxrst=1 -g15pm -igfxdvmt -wexdbg wexblmin=4900 -wex-blmin=4900 nvfb=1 nvaccel=1 acpi=0xC -g15fan-rtxpm-corte -nvmefaspm wexg15psr=3 wexg15unstick=31 -wex-g15-gsync -wex-g15-ccsreset-off -wex-g15-noccs nvfbheads=4 -g15fbsrwc hcmode=4 hcpower=4,2 hcpl1=55,157 -g15egpu -wex-tgl-no-posh wexg15unimem=8191</string>
 				<key>csr-active-config</key>
 				<data>
 				QwoAAA==
