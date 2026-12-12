@@ -25,7 +25,8 @@ and panel may differ, and the DSDT here was dumped from my machine. What changed
   - Uses [WhateverXe](https://github.com/b00t0x/WhateverXe) through my fork
     [rodgod-rr/WhateverXe `g15-guc70`](https://github.com/rodgod-rr/WhateverXe/tree/g15-guc70) (WhateverXe 0.8.7
     plus the G15 changes), with the [WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics) **0.4.6**
-    package.
+    package and three Metal compute patches from the post-install (from my
+    [Graphics fork, branch `g15`](https://github.com/rodgod-rr/WhateverXe-Graphics/tree/g15/g15)).
   - **GuC 70 firmware scheduling ([XeGuC](https://github.com/rodgod-rr/XeGuC), on by default).** Apple's driver was
     built for a pre-production GuC; XeGuC makes it run Intel's current GuC 70 firmware (`tgl_guc_70.bin` from
     linux-firmware), which then also handles the GPU clock (SLPC, 300-1450 MHz) and RC6 (about 90-95 % at idle), as on
@@ -70,7 +71,7 @@ and panel may differ, and the DSDT here was dumped from my machine. What changed
   - Needs my WhateverXe fork, `SSDT-DeepIdle` and `SSDT-LIDWAKE`; the RTX is powered off during sleep by `G15Fan` +
     `SSDT-RTXKEXT`.
   - Display sleep without system sleep works too.
-- **Video:** H.264 and HEVC hardware decode, H.264 hardware encode, Live Text / Vision (see "What partly works"), the
+- **Video:** H.264 and HEVC hardware decode, H.264 hardware encode, Live Text / Vision text recognition on the UHD, the
   Apple TV app, App Store videos and video screen savers. The VA driver needs the post-install patches.
   - **VP9 hardware decode** (YouTube up to 4K in Safari and Chrome) is a separate, optional project:
     [XeVP9](https://github.com/rodgod-rr/XeVP9). It is not in this kit; I run it with AMFI on (see
@@ -112,9 +113,6 @@ and panel may differ, and the DSDT here was dumped from my machine. What changed
   ([nullmoth#288](https://github.com/nullmoth/nvidia-macos-driver/issues/288)), but the picture only shows up after a
   WindowServer restart (`sudo killall -9 WindowServer`, which logs you out). The RTX must be on: with the selector,
   pick "Ligada" before connecting.
-- **Live Text / Vision text recognition on the UHD:** the newer, more accurate text recognition gives wrong or empty
-  results when it runs on the UHD's Metal (the same binary is right on the CPU or the RTX). It worked with Graphics
-  0.4.4 and WhateverXe 0.8.2; the cause is not found yet. The fast recognition mode is right.
 - **Boot logo:** the Apple logo is drawn a few times in a row when the UHD takes over from the firmware
   ([WhateverXe#131](https://github.com/b00t0x/WhateverXe/issues/131)).
 - **Camera/microphone permissions:** with AMFI relaxed, macOS does not show its permission prompt to third-party apps.
@@ -268,17 +266,35 @@ sudo bash install-macos.sh install    # applies everything, then reboot
 2. **VA driver patches** (`post-install/macos-patch-wex-va.sh`): fix H.264 hardware decode on Tahoe and two crashes
    in the video service. The original driver is backed up to `/Library/G15-uhd` and every patch checks its bytes first.
 3. **Metal shim `stencilfix`** (`prebuilt/stencilfix`): fixes wrong stencil reads (white blocks in 3D apps).
-4. **Audio HAL plug-in XeSpeakers** (`prebuilt/audio`): creates "Alto-falantes internos" / "Fones de ouvido" and
+4. **Metal compute patches** (`post-install/macos-mtl-*.sh`, from my Graphics fork; each one checks its bytes first and
+   `remove` puts them back):
+   - `btprefetch`: binding-table prefetch 31 -> 0 in the compute interface descriptor. The hardware prefetched leftover
+     entries of earlier kernels and faulted on freed pages (CAT_ERROR bursts and GPU resets under Vision/Live Text,
+     [WhateverXe#239](https://github.com/b00t0x/WhateverXe/issues/239)).
+   - `sba3d`: compute STATE_BASE_ADDRESS programmed in 3D mode, then back to GPGPU (Wa_1607854226, as Mesa does).
+   - `wino16-sel`: the fp16 variants of the Intel MPS fused Winograd convolution are wrong on this GPU (Vision OCR
+     found no text); they are taken out of the selector and the fp32 fused kernel stays.
+5. **Audio HAL plug-in XeSpeakers** (`prebuilt/audio`): creates "Alto-falantes internos" / "Fones de ouvido" and
    "Microfone interno" / "Microfone do fone".
-5. **G15.app** for your user (`prebuilt/G15.app-installer`): Fn keys, keyboard light, profiles and fans, menu-bar
+6. **G15.app** for your user (`prebuilt/G15.app-installer`): Fn keys, keyboard light, profiles and fans, menu-bar
    temperatures, RTX selector and permission prompts. Its menus are in Portuguese; it needs the `G15Fan` and `G15PM`
    kexts.
-6. **pmset:** battery display 3 min / sleep 5 min, AC display 5 min / sleep 15 min, `hibernatemode 0`, `standby 0`.
+7. **pmset:** battery display 3 min / sleep 5 min, AC display 5 min / sleep 15 min, `hibernatemode 0`, `standby 0`.
 
-**Reinstalling WhateverXe Graphics undoes steps 2-3:** run `install-macos.sh install` again afterwards. With AMFI on,
+**Reinstalling WhateverXe Graphics undoes steps 2-4:** run `install-macos.sh install` again afterwards. With AMFI on,
 sign again with your own identity afterwards (see [AMFI and your own keys](#amfi-and-your-own-signing-keys)).
 
 To rebuild `prebuilt/`: `src/G15.app/build.sh`, `src/AudShim/XeSpeakers/build.sh`, `src/stencilfix/build-mac.sh`.
+
+## Optional: Apple's scheduler 3 on GuC 70 (beta, not in this EFI)
+
+XeGuC 0.2.0-beta can run Apple's own GuC scheduler ("scheduler 3", `IGGuC`) on top of GuC 70, with the dependency
+handling of Apple's firmware done on the host. On my machine it has passed Vision with video, two and three Vision runs
+at once, and sleep, but only over a few hours and boots; it is **beta** and this EFI keeps the default (scheduler 4,
+XeGuC 0.1.1). To try it you need XeGuC 0.2.0-beta **and** the WhateverXe build from branch `modo3-oficial` (both
+replace the kexts of this EFI), plus `-xeguc-modo3 -xeguc-nogucrc` in the boot-args. Instructions, switches and how to
+go back: [XeGuC `modo3-oficial`](https://github.com/rodgod-rr/XeGuC/tree/modo3-oficial). Keep a rescue USB with
+this EFI.
 
 ## Credits
 

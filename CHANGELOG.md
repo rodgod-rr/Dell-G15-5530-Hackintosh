@@ -2,6 +2,26 @@
 
 What changed in this EFI and why, newest first. The [README](README.md) describes only the current state.
 
+## 2026-12-12
+
+No change in the EFI itself (kexts, ACPI and `config.plist` are the 2026-12-09 ones). The post-install gains three
+Metal driver patches for compute on the UHD (from my
+[WhateverXe Graphics fork, branch `g15`](https://github.com/rodgod-rr/WhateverXe-Graphics/tree/g15/g15)):
+
+- **Binding-table prefetch 31 -> 0** (`macos-mtl-btprefetch.sh`): the driver tells the hardware to prefetch 31
+  binding-table entries for every compute kernel; past the real ones they are leftovers of earlier kernels, and the
+  prefetch faults on freed pages. This was the source of the CAT_ERROR bursts and GPU resets under Vision/Live Text
+  ([WhateverXe#239](https://github.com/b00t0x/WhateverXe/issues/239), cause 2; matches gupaixao's replay A/B and
+  91270's decoder analysis there). Vision, 8 parallel document requests for 10 min on Graphics 0.4.6: 0 CAT_ERROR
+  (before: bursts of 100-300 within 1.3-3 min, four runs in a row).
+- **Compute STATE_BASE_ADDRESS in 3D mode** (`macos-mtl-sba3d.sh`, Wa_1607854226 for TGL/ADL/RPL, as Mesa does).
+- **fp16 fused Winograd out** (`macos-mtl-wino16-sel.sh`): the Intel MPS plugin's fp16 fused Winograd kernels give
+  wrong results on this GPU (too little SLM declared, the anyneuron variant never applies its neuron), which is why
+  the accurate Live Text / Vision text recognition read nothing on the UHD since Graphics 0.4.6. The fp32 fused kernel
+  stays. Live Text moves from "partly works" to "works".
+- README: optional section on Apple's scheduler 3 over GuC 70 (XeGuC 0.2.0-beta, branch `modo3-oficial`). Beta, not
+  in this EFI.
+
 ## 2026-12-09
 
 - **8 GB shared VRAM for the UHD** (`wexg15unimem=8191`, WhateverXe fork): macOS gives 1536 MB; values above 4095 MB
