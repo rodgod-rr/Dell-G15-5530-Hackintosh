@@ -2,6 +2,17 @@
 
 What changed in this EFI and why, newest first. The [README](README.md) describes only the current state.
 
+## 2026-12-15
+
+- **WhateverXe 0.9.0** (my fork, branch `modo3-oficial-090`: upstream 0.9.0 merged with the G15 changes and the
+  scheduler 3 support; the 0.9.0 display changes for USB-C/Display13 do not apply to this machine). Still with
+  WhateverXe Graphics 0.4.6.
+- **XeGuC 0.2.0-beta.4, Apple's scheduler 3 on by default** (`-xeguc-modo3 -xeguc-nogucrc -xeguc-prio`): Apple's
+  `IGGuC` scheduler over GuC 70, Apple context priorities in two GuC bands, RC6 by the framebuffer as on a Mac,
+  sleep/wake with the GT reset (XeGuC#3). Removing the three boot-args goes back to scheduler 4.
+- **IntelHybridCores 0.5.1** (signature-based kernel offsets with self-test, `hcboost` starvation guard for
+  `hcmode=4`, early-boot route race fixed).
+
 ## 2026-12-12
 
 No change in the EFI itself (kexts, ACPI and `config.plist` are the 2026-12-09 ones). The post-install gains three

@@ -23,14 +23,16 @@ and panel may differ, and the DSDT here was dumped from my machine. What changed
 - **Intel UHD graphics with acceleration:** Metal 2, QE/CI, 8 GB shared VRAM (`wexg15unimem=8191`; Metal sees 7 GB), internal panel at 120 Hz, brightness
   keys and slider, Night Shift.
   - Uses [WhateverXe](https://github.com/b00t0x/WhateverXe) through my fork
-    [rodgod-rr/WhateverXe `g15-guc70`](https://github.com/rodgod-rr/WhateverXe/tree/g15-guc70) (WhateverXe 0.8.7
-    plus the G15 changes), with the [WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics) **0.4.6**
+    [rodgod-rr/WhateverXe `modo3-oficial-090`](https://github.com/rodgod-rr/WhateverXe/tree/modo3-oficial-090)
+    (WhateverXe 0.9.0 plus the G15 changes), with the [WhateverXe Graphics](https://github.com/b00t0x/WhateverXe-Graphics) **0.4.6**
     package and three Metal compute patches from the post-install (from my
     [Graphics fork, branch `g15`](https://github.com/rodgod-rr/WhateverXe-Graphics/tree/g15/g15)).
   - **GuC 70 firmware scheduling ([XeGuC](https://github.com/rodgod-rr/XeGuC), on by default).** Apple's driver was
     built for a pre-production GuC; XeGuC makes it run Intel's current GuC 70 firmware (`tgl_guc_70.bin` from
-    linux-firmware), which then also handles the GPU clock (SLPC, 300-1450 MHz) and RC6 (about 90-95 % at idle), as on
-    Linux and Windows. Under the GPU-hang reproducer of
+    linux-firmware), which then also handles the GPU clock (SLPC, 300-1450 MHz), as on Linux and Windows. Since
+    2026-12-15 this EFI runs XeGuC 0.2.0-beta with Apple's own GuC scheduler ("scheduler 3", `IGGuC`, `-xeguc-modo3`),
+    Apple's context priorities mapped to the GuC (`-xeguc-prio`: WindowServer stays fluid under compute) and RC6 left
+    to the framebuffer as on a Mac (`-xeguc-nogucrc`); see the section on scheduler 3 below. Under the GPU-hang reproducer of
     [WhateverXe#239](https://github.com/b00t0x/WhateverXe/issues/239) (Finder Gallery + Quick Look for 30 min) the host
     scheduler hung within 14 s to about 20 min; with GuC 70 + SLPC + GuC RC6, 4 runs of 30 min had no hang, and one render-engine fault
     was recovered by the GuC in 217 ms with the desktop still running. One machine, few runs: details in
@@ -96,7 +98,7 @@ and panel may differ, and the DSDT here was dumped from my machine. What changed
 - **Power and thermals:** battery status and charging; HWP with full turbo, C8/C10 and EPP per profile (`G15PM`); fans
   and thermal profiles (Battery, Quiet, Balanced, Performance, G-Mode) through Dell WMAX (`G15Fan`); CPU/RTX
   temperatures in the menu bar (G15.app).
-- **P-cores and E-cores** through [IntelHybridCores](https://github.com/rodgod-rr/IntelHybridCores) 0.4.1: background
+- **P-cores and E-cores** through [IntelHybridCores](https://github.com/rodgod-rr/IntelHybridCores) 0.5.1: background
   work runs on the E-cores and the foreground on the P-cores. `hcmode=4` keeps background work on the E-cores only
   (about half the package power under heavy background load); `hcmode=2` makes it a preference; `hcpower=4,2` switches
   between them on battery and AC. Activity Monitor shows Performance and Efficiency cores; System Information shows 10
@@ -195,7 +197,7 @@ still works).
 5. **Install macOS** from the stick (F12 boot menu), then boot the new install through the stick.
 6. **Copy the EFI to the SSD**, this time with the **system** `config.plist` (and your SMBIOS). Boot from the SSD.
 7. **Install WhateverXe Graphics 0.4.6** ([releases](https://github.com/b00t0x/WhateverXe-Graphics/releases); the
-   WhateverXe 0.8.7 in this EFI needs it) and reboot.
+   WhateverXe 0.9.0 in this EFI needs it) and reboot.
 8. **Run the post-install** (next sections), then install NullMoth 3.2 with its own installer.
 
 ### Boot-args of the system config
@@ -204,11 +206,13 @@ still works).
 keepsyms=1 debug=0x100 msgbuf=4194304 -g15diag IGLogLevel=3 -allow3d amfi_get_out_of_my_way=1 gfxrst=1 -g15pm
 -igfxdvmt -wexdbg wexblmin=4900 -wex-blmin=4900 nvfb=1 nvaccel=1 acpi=0xC -g15fan-rtxpm-corte -nvmefaspm wexg15psr=3
 wexg15unstick=31 -wex-g15-gsync -wex-g15-ccsreset-off -wex-g15-noccs nvfbheads=4 -g15fbsrwc hcmode=4
-hcpower=4,2 hcpl1=55,157 -g15egpu -wex-tgl-no-posh wexg15unimem=8191
+hcpower=4,2 hcpl1=55,157 -g15egpu -wex-tgl-no-posh wexg15unimem=8191 -xeguc-modo3 -xeguc-nogucrc -xeguc-prio
 ```
 
 - Required: `-allow3d amfi_get_out_of_my_way=1 -igfxdvmt gfxrst=1 -g15pm wexblmin=4900 -wex-blmin=4900 nvfb=1
   nvaccel=1`. GuC 70 needs no boot-arg (XeGuC turns itself on); `-disablegfxfirmware` turns it off.
+- Scheduler 3 (XeGuC 0.2.0-beta): `-xeguc-modo3 -xeguc-nogucrc -xeguc-prio`. Remove the three to go back to
+  scheduler 4 with the same kexts.
 - Strongly recommended: `-wex-g15-noccs` (compute engine off).
 - Optional: `-g15fan-rtxpm-corte` (cut RTX power when idle), `wexg15psr=3` (PSR), `wexg15unstick=31` (helps GPU
   hang recovery), `-g15egpu` (RTX as an external GPU), `nvfbheads=4` (NullMoth's recommended display heads),
@@ -240,8 +244,8 @@ hcpower=4,2 hcpl1=55,157 -g15egpu -wex-tgl-no-posh wexg15unimem=8191
   - WhateverGreen 1.7.2: only for `config-install.plist`.
   - **My builds:**
     - `WhateverXe` (fork above).
-    - `XeGuC` + `XeGuCFirmware` 0.1.1 ([repository](https://github.com/rodgod-rr/XeGuC)): GuC 70 scheduling, SLPC
-      and GuC RC6; the firmware kext carries Intel's `tgl_guc_70.bin`, unmodified.
+    - `XeGuC` 0.2.0-beta.4 + `XeGuCFirmware` 0.1.0 ([repository](https://github.com/rodgod-rr/XeGuC)): GuC 70
+      scheduling (Apple's scheduler 3) and SLPC; the firmware kext carries Intel's `tgl_guc_70.bin`, unmodified.
     - `G15Fan` (source in `src/`): fans and thermal profiles via Dell WMAX, RTX power cut, EC wake arming,
       keyboard-light timeout.
     - `G15PM` (source in `src/`): CPU power management (HWP, turbo, C-states, EPP; the XE-PM part of NootedGreen), the
@@ -286,15 +290,17 @@ sign again with your own identity afterwards (see [AMFI and your own keys](#amfi
 
 To rebuild `prebuilt/`: `src/G15.app/build.sh`, `src/AudShim/XeSpeakers/build.sh`, `src/stencilfix/build-mac.sh`.
 
-## Optional: Apple's scheduler 3 on GuC 70 (beta, not in this EFI)
+## Apple's scheduler 3 on GuC 70 (beta, on in this EFI since 2026-12-15)
 
-XeGuC 0.2.0-beta can run Apple's own GuC scheduler ("scheduler 3", `IGGuC`) on top of GuC 70, with the dependency
-handling of Apple's firmware done on the host. On my machine it has passed Vision with video, two and three Vision runs
-at once, and sleep, but only over a few hours and boots; it is **beta** and this EFI keeps the default (scheduler 4,
-XeGuC 0.1.1). To try it you need XeGuC 0.2.0-beta **and** the WhateverXe build from branch `modo3-oficial` (both
-replace the kexts of this EFI), plus `-xeguc-modo3 -xeguc-nogucrc` in the boot-args. Instructions, switches and how to
-go back: [XeGuC `modo3-oficial`](https://github.com/rodgod-rr/XeGuC/tree/modo3-oficial). Keep a rescue USB with
-this EFI.
+XeGuC 0.2.0-beta runs Apple's own GuC scheduler ("scheduler 3", `IGGuC`) on top of GuC 70, with the dependency
+handling of Apple's firmware done on the host, as on a real Mac. On my machine it passes Vision (8 parallel document
+requests), heavy compiles and games, and sleep/wake, and it is the setup I use every day; it is still **beta**.
+
+- Needs the WhateverXe build in this EFI (branch `modo3-oficial-090`) and `-xeguc-modo3 -xeguc-nogucrc -xeguc-prio`.
+- Back to scheduler 4 (the 0.1.x behaviour): remove those three boot-args; the kexts stay.
+- Reporting a GPU hang: add `xeguc-modo3-panicn=3` (panic with the queue and engine state on the third
+  `eventTimeout`). Switches and details: [XeGuC](https://github.com/rodgod-rr/XeGuC).
+- Keep a rescue USB with the previous EFI.
 
 ## Credits
 
