@@ -43,7 +43,7 @@ and panel may differ, and the DSDT here was dumped from my machine. What changed
     `photoanalysisd` hung the GPU. Compute runs on the render engine instead, as on Linux. XeGuC never uses the CCS.
   - **Panel Self Refresh (`wexg15psr=3`):** with a still screen the package drops from about 2.4 W to 1.5 W.
     `sudo sysctl debug.g15psr=0` turns it off.
-- **RTX 4050 for Metal/compute** through [NullMoth](https://github.com/nullmoth/nvidia-macos-driver) **3.2**, alongside
+- **RTX 4050 for Metal/compute** through [NullMoth](https://github.com/nullmoth/nvidia-macos-driver) **3.3**, alongside
   the UHD: Metal 3, about 4.9 TFLOPS.
   - **As an external GPU (`-g15egpu`):** apps with "Prefer External GPU" in Finder > Get Info run on the RTX; everything
     else stays on the UHD. NullMoth's default app list (`*`) is fine with it.
@@ -198,7 +198,7 @@ still works).
 6. **Copy the EFI to the SSD**, this time with the **system** `config.plist` (and your SMBIOS). Boot from the SSD.
 7. **Install WhateverXe Graphics 0.4.6** ([releases](https://github.com/b00t0x/WhateverXe-Graphics/releases); the
    WhateverXe 0.9.0 in this EFI needs it) and reboot.
-8. **Run the post-install** (next sections), then install NullMoth 3.2 with its own installer.
+8. **Run the post-install** (next sections), then install NullMoth 3.3 with its own installer.
 
 ### Boot-args of the system config
 
